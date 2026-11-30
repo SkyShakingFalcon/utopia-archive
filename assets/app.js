@@ -4,6 +4,33 @@ const dialog=$('search-dialog'),input=$('search-input'),results=$('search-result
 const people=[...document.querySelectorAll('.person')];if(people.length){let inp=$('people-search'),grp=$('people-group');const update=()=>{const q=inp.value.trim().toLowerCase(),g=grp.value;let n=0;people.forEach(p=>{p.hidden=!!((g&&p.dataset.group!==g)||(q&&!p.dataset.search.toLowerCase().includes(q)));if(!p.hidden)n++;});$('people-count').textContent=`${n}명 / ${people.length}명`;};inp.addEventListener('input',update);grp.addEventListener('change',update);const anchor=()=>{const p=document.getElementById(location.hash.slice(1));if(p?.classList.contains('person')){inp.value='';grp.value='';update();p.querySelector('details').open=true;p.scrollIntoView({block:'start'});}};window.addEventListener('hashchange',anchor);if(location.hash)anchor();}
 // Network failure is visible rather than silently substituting unrelated artwork.
 document.querySelectorAll('img').forEach(im=>{const fail=()=>{im.classList.add('img-error');im.title='이미지 원본을 불러오지 못했습니다: '+im.alt;};im.addEventListener('error',fail);if(im.complete&&!im.naturalWidth)fail();});
-// Analytics: disabled until an actual site code is configured. No fabricated visitor count.
-const code=window.UTOPIA_CONFIG?.goatcounterCode?.trim();if(code&&/^[a-z0-9-]+$/i.test(code)&&location.protocol==='https:'){const s=document.createElement('script');s.async=true;s.src='https://gc.zgo.at/count.js';s.dataset.goatcounter=`https://${code}.goatcounter.com/count`;s.onload=()=>{$('analytics-status').textContent='방문 집계: GoatCounter 연결됨';};s.onerror=()=>{$('analytics-status').textContent='방문 집계: 연결 실패 또는 차단됨';};document.head.append(s);$('analytics-status').textContent='방문 집계: 연결 중';}
+
+// V1.1: optional aggregate pageviews; no third-party script or consent identifier.
+const config=window.UTOPIA_CONFIG||{};
+const site=String(config.analyticsSite||'');
+const enabled=config.analyticsEnabled===true && site==='utopia-archive' && location.protocol==='https:' && location.hostname==='skyshakingfalcon.github.io' && location.pathname.startsWith('/utopia-archive/');
+const key='utopia-archive:analytics-choice:v1';
+const status=$('analytics-status');
+let attempted=false, controller=null;
+function readChoice(){try{return localStorage.getItem(key)||'';}catch{return '';}}
+function saveChoice(value){try{localStorage.setItem(key,value);return true;}catch{return false;}}
+const gpc=()=>navigator.globalPrivacyControl===true;
+function pagePath(){const p=location.pathname.slice('/utopia-archive'.length);if(p==='/'||p==='/index.html')return '/';return /^\/(?:about|atlas|civil-war|doges|encyclopedia|history|international|iron-war|islands|island-0[1-7]|nations|nation-(?:0[1-9]|1[0-2])|outback|people|play|spirits|stories)\.html$/.test(p)?p:null;}
+function renderStatus(){if(!status)return;status.textContent=!enabled?'조회수 집계: 비활성화':gpc()?'조회수 집계: 브라우저 개인정보 보호 신호로 중지':readChoice()==='allow'?'조회수 집계: 동의함':readChoice()==='deny'?'조회수 집계: 거부함':'조회수 집계: 선택 대기';}
+function countPage(){if(!enabled||gpc()||readChoice()!=='allow'||attempted)return;const path=pagePath();if(!path)return;attempted=true;controller=new AbortController();const url=new URL(`https://${site}.goatcounter.com/count`);url.searchParams.set('p',path);fetch(url.href,{method:'GET',mode:'no-cors',credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store',signal:controller.signal}).catch(()=>{});}
+const footer=document.querySelector('footer');
+if(footer){const links=footer.querySelector('div');const oldLink=links?.querySelector('a[href="about.html#analytics"]');if(oldLink){oldLink.href='privacy.html';oldLink.textContent='개인정보 및 조회 통계 안내';}
+const text=links?.querySelector('p');if(text)text.textContent=text.textContent.replace('Archive V1.0','Archive V1.1');
+const controls=document.createElement('div');controls.className='privacy-footer';const settings=document.createElement('button');settings.type='button';settings.id='privacy-settings';settings.textContent='조회 통계 설정';controls.append(settings);links?.append(controls);
+const panel=document.createElement('section');panel.id='privacy-panel';panel.className='privacy-panel';panel.hidden=true;panel.setAttribute('aria-labelledby','privacy-title');panel.innerHTML=`<h2 id="privacy-title">선택적 조회 통계 안내</h2><p>세계관 문서 개선을 위한 페이지 조회수만 집계합니다. 방문자 추적용 쿠키는 사용하지 않습니다. 거부해도 모든 문서를 이용할 수 있습니다.</p><p class="privacy-detail">동의 시 GoatCounter(운영자: Martin Tournoij, 아일랜드 / 서버: 독일·핀란드)에 문서 경로와 통신에 필요한 IP 주소 등 접속 정보가 전달될 수 있습니다. 페이지별 집계 자료는 관리자가 삭제할 때까지 보관될 수 있습니다. <a href="privacy.html">상세 안내 및 연락처</a></p><div id="privacy-options"><label><input type="checkbox" id="privacy-use"> 조회 통계 목적의 선택적 정보 처리에 동의합니다.</label><label><input type="checkbox" id="privacy-transfer"> 위 해외 서비스로의 정보 전송에 별도로 동의합니다.</label><p class="privacy-detail">만 14세 미만이거나 동의를 원하지 않으면 거부를 선택해 주세요.</p></div><div class="privacy-actions"><button type="button" id="privacy-deny">거부 / 동의 철회</button><button type="button" id="privacy-allow" disabled>동의하고 집계 허용</button><button type="button" id="privacy-close">닫기</button></div><p id="privacy-message" role="status" class="privacy-detail"></p>`;document.body.append(panel);
+const use=$('privacy-use'),transfer=$('privacy-transfer'),allow=$('privacy-allow'),msg=$('privacy-message');
+function updateAllow(){allow.disabled=!enabled||gpc()||!use.checked||!transfer.checked;}
+function show(){const yes=readChoice()==='allow';use.checked=yes;transfer.checked=yes;$('privacy-options').hidden=!enabled||gpc();allow.hidden=!enabled||gpc();msg.textContent=!enabled?'현재 통계 기능은 비활성화되어 있습니다.':gpc()?'브라우저의 개인정보 보호 신호를 존중하여 집계하지 않습니다.':'';panel.hidden=false;updateAllow();}
+settings.addEventListener('click',show);use.addEventListener('change',updateAllow);transfer.addEventListener('change',updateAllow);$('privacy-close').addEventListener('click',()=>{panel.hidden=true;settings.focus();});
+$('privacy-deny').addEventListener('click',()=>{controller?.abort();if(!saveChoice('deny')){msg.textContent='이 브라우저에서 선택을 저장할 수 없습니다. 이번 페이지에서는 집계하지 않습니다.';return;}panel.hidden=true;renderStatus();settings.focus();});
+allow.addEventListener('click',()=>{if(!enabled||gpc()||!use.checked||!transfer.checked)return;if(!saveChoice('allow')){msg.textContent='선택을 저장할 수 없어 집계하지 않습니다.';return;}panel.hidden=true;renderStatus();countPage();settings.focus();});
+window.addEventListener('storage',e=>{if(e.key===key||e.key===null){if(readChoice()!=='allow')controller?.abort();renderStatus();if(!panel.hidden)show();}});
+if(enabled&&!gpc()&&!readChoice())show();
+}
+renderStatus();countPage();
 })();
